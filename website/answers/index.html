@@ -100,6 +100,51 @@
 
   <h2>答复列表</h2>
 
+  <div class="card" data-keys="20261209-211136-95aa FT857D频率显示不全，14.270.55只显示14.270
+web界面设置不了模式，电台改变模式后界面不跟随切换
+电台使用DIG模式，而界面显示USB模式 电台 20261209-211136-95aa FT857D 14.270.55 只显示14.270 DIG USB 模式不跟随 setMode getMode PKTUSB RPRT -1 showTRXfreq freq-100hz 6.2.0">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">编号 <span class="id">20261209-211136-95aa</span></h3>
+      <span class="pill no">已答复 · 待修复 · 电台</span>
+    </div>
+    <p class="muted" style="margin:8px 0 2px">上报时间 2026-12-09T21:11:22 · 描述：<strong>FT857D频率显示不全，14.270.55只显示14.270
+web界面设置不了模式，电台改变模式后界面不跟随切换
+电台使用DIG模式，而界面显示USB模式</strong></p>
+    <p class="muted" style="margin:2px 0 10px">上报版本 6.2.0 · 包体积 92 KB</p>
+
+    <h3>结论</h3>
+    <p>DIG 被映射成 USB、模式不轮询；移动端 100Hz 两位不刷新</p>
+
+    <h3>诊断</h3>
+    <ul>
+      <li>模式不跟随：服务端只有频率同步线程会广播 getFreq，模式仅在连接/初始化或网页手动切换时读一次，没有定期 getMode 广播，所以电台面板改模式后网页永远收不到通知（MRRC `FrequencySyncThread.run` 只调 `_broadcast_freq_to_clients`）。</li>
+      <li>DIG 显示成 USB：`CTRX.getMode` 的 mode_map 把 PKTUSB/PKTLSB/DATA/DIG/RTTY/PSK 一律折叠为 USB（MRRC 约 3424 行），电台处于 DIG 时网页必然显示 USB。</li>
+      <li>频率末两位不刷新：`www/controls.js` 的 `showTRXfreq` 中 100Hz/10Hz 赋值被 `if (document.getElementById("freq-100mhz"))` 包住，而 `mobile_modern.html` 没有该元素（只有 freq-10mhz…freq-1khz + freq-100hz/freq-10hz），因此初始下发与外部改频只更新 5 位 kHz，末两位留在 00，看起来就是「14.270.55 只显示 14.270」。</li>
+      <li>网页切模式失败有真实回执：日志 `✗ Mode AM rejected by rig: RPRT -1`、`Mode WFM rejected by rig: RPRT -1`，是电台/后端拒绝，MRRC 已正确回滚（不写 infos），前端模式表本身也只有 USB/LSB/CW/AM/FM 五档，没有 DIG/PKT。</li>
+      <li>附带项与本次三问无关：音频最低健康度 67.2%（尾部日志实测 100.0%）、一次 IOLoop 9.9s 卡顿，属设备/性能抖动，不是模式与频率问题的成因。</li>
+    </ul>
+
+    <h3>你要做的</h3>
+    <ol>
+      <li>网页当前没有 DIG 档，DIG 收发请在电台面板切模式（网页只认 USB/LSB/CW/AM/FM），此时网页会显示 USB 属已知缺陷。</li>
+      <li>要看到 100Hz/10Hz 末两位，用页面频率输入框填 14270.55（kHz）再确认，或点上下调频按钮；这两条路径会正确刷新末两位（电台面板直接改频后末两位可能仍停在 00）。</li>
+      <li>若切 AM/WFM 时模式弹回，说明该机型/当前波段不接受（日志已回 RPRT -1），改用电台面板切换，不必反复点。</li>
+      <li>核对 Device Config：机型选 FT-857、串口 COM3、速率 9600，与 FT-857D 菜单 57 项 CAT RATE 保持一致，再保存。</li>
+      <li>声音若有断续，音频设备改选 WASAPI 低延迟条目（现为 MME「扬声器 (3- Realtek High Definition Audio)」），并试关 WDSP NR2。</li>
+      <li>在答复页检索 #20261209-211136-95aa 查看修复版本；本问题需改代码，修复后可经热修下发，重启 MRRC 即生效。</li>
+    </ol>
+
+    <h3>证据（原始行）</h3>
+    <ul>
+      <li>✗ Mode AM rejected by rig: RPRT -1</li>
+      <li>✗ Mode WFM rejected by rig: RPRT -1</li>
+      <li>rig_model = FT-857 / rig_pathname = COM3 / rig_rate = 9600</li>
+      <li>上报版本=6.2.0</li>
+      <li>Redirecting to /mobile (default web entry)</li>
+    </ul>
+
+  </div>
+
   <div class="card" data-keys="20260926-104803-2b9b 功率偏小 电台 20260926-104803-2b9b 功率偏小 功率低 IC-M710 ATR-1000 SSB 调制 静默发射 发射功率 麦克风增益 RNNOISE suppress_level USB Audio CODEC 6.1.18">
     <div class="row" style="justify-content:space-between">
       <h3 style="margin:0">编号 <span class="id">20260926-104803-2b9b</span></h3>
