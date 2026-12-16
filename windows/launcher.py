@@ -353,6 +353,13 @@ def apply_simple_defaults(cfg: Path) -> None:
 
 
 def write_quick_start(user: str | None, password: str | None) -> None:
+    """写 Quick Start.txt。
+
+    `password` 只在**首次生成账号**的那次启动传入（用户还没机会改口令）；
+    之后每次启动都传 None，把文件里的明文口令换成指针 —— 否则用户改过口令后，
+    这个文件仍会每次都写入当前明文口令（2026-12-16 上报：每次登录界面都提示
+    管理员密码，改密码后依旧提示改后的新密码）。
+    """
     lines = [
         "MRRC Quick Start",
         "================",
@@ -366,6 +373,8 @@ def write_quick_start(user: str | None, password: str | None) -> None:
         "",
         f"Config file: {config_path()}",
         f"Users file:  {user_data_dir() / 'MRRC_users.db'}",
+        "To change the password, edit the users file (one account per line: username password)",
+        "and restart MRRC.",
         "",
         "If CAT does not connect, edit MRRC.conf and set [HAMLIB] rig_pathname to the COM port shown in Device Manager.",
         "Default IC-M710 rigctld model: 30003, speed: 4800, stop bits: 2.",
@@ -854,7 +863,8 @@ def main() -> int:
     confirm_pending_upgrade(data_dir)
     upgrade_plan = check_for_upgrade(cfg, data_dir)
     login_user, login_password, generated_login = ensure_users()
-    write_quick_start(login_user, login_password)
+    # 明文口令只属于“刚刚生成账号”的那一次；之后重写 Quick Start 用指针替掉。
+    write_quick_start(login_user, login_password if generated_login else None)
     port, host = _read_config_port_host(cfg)
     url = local_url(port, host, secure=True)
 
@@ -877,9 +887,15 @@ def main() -> int:
     env["MRRC_ATR1000_STORE"] = str(data_dir / "atr1000_tuner.json")
     # 让服务端与入口用同一个覆盖层目录（patch_overlay.py 默认也会推出这个路径）
     env["MRRC_PATCH_DIR"] = str(patch_dir())
-    if login_user and login_password:
+    # 首次运行登录提示只在“刚刚生成账号”的那次启动里下发：之前无条件导出当前
+    # 账号口令，导致每次打开 /login 都明文显示当前口令（改密码后跟着显示新口令）
+    # —— MRRC AuthLoginHandler 的 First-run login 提示框因此永远不消失。
+    if generated_login and login_user and login_password:
         env["MRRC_FIRST_RUN_LOGIN_USER"] = login_user
         env["MRRC_FIRST_RUN_LOGIN_PASSWORD"] = login_password
+    else:
+        env.pop("MRRC_FIRST_RUN_LOGIN_USER", None)
+        env.pop("MRRC_FIRST_RUN_LOGIN_PASSWORD", None)
     env = _environ_with_vendor_path(env)
 
     creationflags = 0

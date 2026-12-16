@@ -1486,7 +1486,9 @@ function showTRXfreq(freq){
 		if (uhz) uhz.innerHTML=freq.substring(8, 9);
 	}
 	
-	// 移动版元素 - 新版 5 位 kHz 格式（mobile_modern.html）
+	// 移动版元素 - 新版 5 位 kHz 格式（mobile_modern.html）。
+	// 旧版 9 位布局里的 freq-10mhz…freq-1khz 与新版同名同义（10MHz…1kHz），
+	// 一套赋值同时覆盖两种布局。
 	var freq10mhz = document.getElementById("freq-10mhz");
 	if (freq10mhz) {
 		// kHz 格式：显示 5 位（如 07053 = 7053 kHz）
@@ -1503,24 +1505,22 @@ function showTRXfreq(freq){
 		if (freq1khz) freq1khz.innerHTML = freqStr[4];
 	}
 	
-	// 移动版元素 - 旧版 9 位 Hz 格式（兼容其他移动界面）
+	// 移动版元素 - 旧版 9 位 Hz 布局独有的 100MHz 位
 	var freq100mhz = document.getElementById("freq-100mhz");
 	if (freq100mhz) {
-		freq100mhz.innerHTML=freq.substring(0, 1);
-		var freq10mhz_old = document.getElementById("freq-10mhz");
-		if (freq10mhz_old && !freq10mhz) freq10mhz_old.innerHTML=freq.substring(1, 2);
-		var freq1mhz_old = document.getElementById("freq-1mhz");
-		if (freq1mhz_old && !document.getElementById("freq-1mhz")) freq1mhz_old.innerHTML=freq.substring(2, 3);
-		var freq100khz_old = document.getElementById("freq-100khz");
-		var freq10khz_old = document.getElementById("freq-10khz");
-		var freq1khz_old = document.getElementById("freq-1khz");
-		var freq100hz = document.getElementById("freq-100hz");
-		if (freq100hz) freq100hz.innerHTML=freq.substring(6, 7);
-		var freq10hz = document.getElementById("freq-10hz");
-		if (freq10hz) freq10hz.innerHTML=freq.substring(7, 8);
-		var freq1hz = document.getElementById("freq-1hz");
-		if (freq1hz) freq1hz.innerHTML=freq.substring(8, 9);
+		freq100mhz.innerHTML = freq.substring(0, 1);
 	}
+
+	// 100Hz / 10Hz / 1Hz 位：两种移动布局都有（5 位 kHz 布局末尾的小数两位）。
+	// 必须无条件更新 —— 旧代码把它们包在 freq-100mhz 的 if 里，而 mobile_modern.html
+	// 没有 freq-100mhz 元素 → 服务端/电台下发的频率只刷新到 kHz，末两位永远停在 00
+	// （用户报「14.270.55 只显示 14.270」）。
+	var freq100hz = document.getElementById("freq-100hz");
+	if (freq100hz) freq100hz.innerHTML = freq.substring(6, 7);
+	var freq10hz = document.getElementById("freq-10hz");
+	if (freq10hz) freq10hz.innerHTML = freq.substring(7, 8);
+	var freq1hz = document.getElementById("freq-1hz");
+	if (freq1hz) freq1hz.innerHTML = freq.substring(8, 9);
 
 	if (typeof updateBandButtonLabel === 'function' && typeof getCurrentMobileBand === 'function') {
 		updateBandButtonLabel(getCurrentMobileBand());

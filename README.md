@@ -1,8 +1,8 @@
-# Mobile Remote Radio Control (MRRC) V6.2.0
+# Mobile Remote Radio Control (MRRC) V6.2.1
 
 [![English](https://img.shields.io/badge/lang-English-blue.svg)](README_en.md)
 [![中文](https://img.shields.io/badge/lang-中文-red.svg)](README_CN.md)
-[![Version](https://img.shields.io/badge/version-V6.2.0-green.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-V6.2.1-green.svg)](CHANGELOG.md)
 
 ---
 
@@ -29,6 +29,8 @@ A modern web-based remote control system optimized for mobile devices, enabling 
 
 热修通道：`www/**`、`_APP_MODULES`（含 `upgrade_core.py`/`support_bundle.py`）与 `vendor` 的修复**无需重装**，
 用户重启即生效。
+
+> 🎉 **V6.2.1 更新**: **FT-857D 模式/频率修复 + 登录页口令提示收敛** —— 频率末两位（100Hz/10Hz）恢复显示；网页可切换模式（passband 发 backend 默认值 0，不再被 FT-857 后端回 `RPRT -1`）；电台 DIG 正确显示为 DIG、模式跟随电台面板与第三方软件（新增 `getMode` 轮询与广播）；登录页不再每次明文显示管理员口令（首次运行提示只在刚生成账号时出现，改密码或登录后即消失）。
 
 > 🎉 **V6.2.0 更新**: **内网穿透（Cloud Hub 远程接入）** —— 在主界面点 ☁️ 申请入口，运维批准后实例会自己签证书 → 向 hub 登记公钥 → 写 frpc 配置并拉起隧道 → 自重启加载新证书，
 > 于是得到一个公网地址 `https://<呼号>-legacy.mrrc.vlsc.net/`（443，浏览器零警告），**不用改路由器、不用做端口映射**。
@@ -344,7 +346,7 @@ Based on [F4HTB/Universal_HamRadio_Remote_HTML5](https://github.com/F4HTB/Univer
 
 ---
 
-**Latest Release: V6.2.0** (2026-10-06) | [View Changelog](CHANGELOG.md)
+**Latest Release: V6.2.1** (2026-12-16) | [View Changelog](CHANGELOG.md)
 
 ## 🖥️ Multi-Instance Support ⭐ New
 

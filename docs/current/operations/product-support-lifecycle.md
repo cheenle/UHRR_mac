@@ -146,6 +146,8 @@ crontab */10 ─► support_autopilot.py --once --publish
 | **TX 拆流 `Pa_StopStream` 阻塞在 IOLoop 线程上 → 8891 假死 2h23m，且释放 PTT 排在清理动作之后**（RC-003，2026-10-04 macOS radio1） | `PyAudioPlayback.close()` 有界化（3s 超时即放弃、写线程竞态保护）+ `close_async()` + s:/on_close 异步释放 PTT + 看门狗原生线程转储；守卫：`python3 dev_tools/test_audio_close_liveness.py` |
 | **陈旧 frpc 泄漏**：`_kill_stale_frpc` 只在 Windows 生效 → macOS/Linux 每次重启泄漏一个 frpc、抢 proxy 名、隧道由孤儿持有（RC-003 附带，2026-10-04） | `_stale_frpc_pids` 平台无关选进程 + POSIX SIGTERM/SIGKILL；守卫用例加进 `python3 dev_tools/test_cloud_hub.py` |
 | **自动分诊停摆六天**：cron 里裸 `--implement` 取真值（`const="ALL"`）短路了 `--once`，轮询零次（run.log 1728 行没有一行「没有新包」）；修好后第一轮又因 cron PATH 缺 `/usr/bin` 发不出去（`FileNotFoundError: 'git'`），且 `publish()` 先写 state 再发货，失败也登记「已发布」→ 永不重试 | cron 命令必须仍调用 `run_once`（测试钉住分支顺序）；cron 行 PATH 含 `/usr/bin:/bin:/usr/sbin:/sbin`；发货失败撤回 state 记录（`mrrc_modern/tests/test_support_autopilot.py` 四条守卫） |
+| **登录页每次都明文显示管理员口令，改密码后显示改后的新口令**（上报 5489，2026-12-16） | 启动器只在 `generated_login`（刚生成账号）时导出 `MRRC_FIRST_RUN_LOGIN_*`，Quick Start.txt 只在首次写口令；服务端 `first_run_login_hint()` 按当前用户文件复核（改过口令即消失）、登录成功后清掉；守卫：`tests/test_first_run_login.py`（启动器 AST 守卫 + `ensure_users`/Quick Start/提示有效性行为） |
+| **FT-857D：频率末两位不显示、网页切不了模式、DIG 显示成 USB、电台改模式不跟随**（上报 95aa，2026-12-09） | `showTRXfreq` 的 100Hz/10Hz 无条件更新；`setMode` 的 passband 发 0（FT-857 后端只收 0/-1，旧硬编码 2400 等被 `RPRT -1` 拒掉）；模式归一（DIG 家族→DIG，读回什么写回什么、被拒依次退回 PKTUSB/RTTY）；同步线程每轮轮询并广播 `getMode`；页面模式菜单补 DIG；守卫：`tests/test_rig_mode_sync.py`（含 node 行为）与 `dev_tools/test_rig_polling.py` 的 F14/F15 |
 
 ## 7. 闭环不变量（验收这套能力时看这 8 条）
 

@@ -217,7 +217,7 @@ const MOBILE_BANDS = [
     { name: '12m', freq: 24952500, min: 24890000, max: 24990000 },
     { name: '10m', freq: 28450000, min: 28000000, max: 29700000 }
 ];
-const MOBILE_MODES = ['USB', 'LSB', 'CW', 'AM', 'FM'];
+const MOBILE_MODES = ['USB', 'LSB', 'CW', 'AM', 'FM', 'DIG'];
 // 显示/归一用的超集：WFM 刻意不进 MOBILE_MODES，以免改变 cycleMode 的循环语义
 // （在 WFM 时 indexOf 返回 -1 → 下一档落到 USB，这是有意的）。
 const KNOWN_MODES = MOBILE_MODES.concat(['WFM']);

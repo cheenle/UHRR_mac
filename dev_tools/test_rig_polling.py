@@ -75,6 +75,27 @@ controls = (ROOT / 'www' / 'controls.js').read_text(encoding='utf-8')
 if 'getFreq' not in controls or 'showTRXfreq' not in controls:
     fails.append('联动：www/controls.js 不处理服务端主动下发的 getFreq（页面无法跟随）')
 
+# ---- ②b 模式跟随（F14）+ passband=0（F15）（2026-12-09 上报 95aa）-----------
+# FT-857D 用户：DIG 显示成 USB、网页切不了模式、电台改模式网页不跟随。
+# 修法：DIG 归一到 UI 的 DIG；同步线程同样轮询/广播 getMode；setMode 的 passband
+# 必须发 0（FT-857 后端只认 RIG_PASSBAND_NORMAL(0)/NOCHANGE(-1)，硬编码 2400 等
+# 会被回 RPRT -1 → 用户点任何模式都“设置不了”）。
+if 'def _broadcast_mode_to_clients' not in src:
+    fails.append('模式：缺少 _broadcast_mode_to_clients（电台改模式页面不会跟随）')
+else:
+    mb = src[src.index('def _broadcast_mode_to_clients'):
+             src.index('def _broadcast_freq_to_clients', src.index('def _broadcast_mode_to_clients'))]
+    if 'getMode:' not in mb:
+        fails.append('模式：广播的不是页面认得的 getMode:<值> 消息')
+    if 'MAIN_IOLOOP.add_callback' not in mb:
+        fails.append('模式：广播没有走 MAIN_IOLOOP.add_callback（后台线程直接写 WS 不安全）')
+if 'CTRX.getMode()' not in sync or '_broadcast_mode_to_clients(' not in sync:
+    fails.append('模式：FrequencySyncThread 没有轮询/广播模式（网页永远不知道电台改了模式）')
+if 'mode_cmd = f"M {cand} 0"' not in src:
+    fails.append('模式：setMode 的 passband 不是 0（FT-857 后端会回 RPRT -1）')
+if '"RTTY": "USB"' in src or '"PKTUSB": "USB"' in src or '"DIG": "USB"' in src:
+    fails.append('模式：getMode 仍把 DIG/PKT/RTTY 折叠成 USB')
+
 # ---- ③ 频率读回 0 不得污染状态（F10）-----------------------------------------
 get_freq = src[src.index('\tdef getFreq(self):'):]
 get_freq = get_freq[:get_freq.index('\n\tdef ')]
@@ -105,7 +126,7 @@ missing = [label for needle, label in [
     ('def save_rig_state', 'save_rig_state'),
     ('def reassert_rig_state', 'reassert_rig_state'),
     ('save_rig_state(freq=frequency)', 'setFreq 成功后落盘'),
-    ('save_rig_state(mode=MODE.upper())', 'setMode 成功后落盘'),
+    ('save_rig_state(mode=MODE.upper(), rig_mode=accepted_mode)', 'setMode 成功后落盘'),
     ("reassert_rig_state('检测到读频率为 0", '读回 0 时按上次值恢复'),
 ] if needle not in src]
 for label in missing:

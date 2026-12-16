@@ -4,6 +4,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [V6.2.1] - 2026-12-16 — FT-857D 模式/频率修复 + 首次登录口令提示收敛
+
+两件事都来自用户上报（support autopilot 分诊）。修复都落在 PYZ 里的 `MRRC` 主脚本与
+`windows/launcher.py`，**只能随安装包到达**（热修覆盖层覆盖不到）。
+
+### 📻 FT-857D：频率末两位、网页切模式、DIG 模式显示与跟随（上报 95aa，2026-12-09）
+
+- **频率只显示到 kHz（14.270.55 显示成 14.270）**：`www/controls.js::showTRXfreq` 把
+  100Hz/10Hz 的赋值包在 `if (freq-100mhz)` 里，而 `mobile_modern.html` 没有该元素 ——
+  服务端/电台下发的频率只刷新 kHz 5 位，末两位停在 00。现在 100Hz/10Hz/1Hz 无条件更新。
+- **网页切不了模式**：`setMode` 按模式硬编码 passband（`M LSB 2400` / `M AM 6000` /
+  `M WFM 150000`），hamlib 的 FT-857 后端（`ft857.c`）对任何非 `RIG_PASSBAND_NORMAL(0)`
+  或 `NOCHANGE(-1)` 的宽度直接返回 `-RIG_EINVAL` → rigctld 回 `RPRT -1`，用户点任何
+  模式都失败。现在统一发 `M <mode> 0`（radio backend default）。
+- **DIG 显示成 USB**：`getMode` 把 `RTTY/RTTYR/PKTUSB/PKTLSB/DATA/PSK/DIG` 一律折叠成
+  USB；FT-857 处在 DIG 时按菜单项回报这些名字之一。现在统一归一为 UI 的 `DIG`
+  （`CWR→CW`、`AMS→AM`）；设置 DIG 时“读回什么写回什么”（并按 `PKTUSB → RTTY` 回退，
+  解决 FT-857 `set_mode` 不收 `RTTYR/PKTLSB` 的问题），页面模式菜单/移动端循环补上 DIG。
+- **电台改模式网页不跟随**：`FrequencySyncThread` 除了频率也每轮读 `CTRX.getMode()`，
+  变化时经 `MAIN_IOLOOP.add_callback` 广播 `getMode:<值>`（与外部改频广播同一纪律）。
+- 顺带修正 direct-hamlib 分支里整体错位的 hamlib 模式位标志表，并移除已无用途的
+  `_get_default_passband`。
+- 守卫：`tests/test_rig_mode_sync.py`（含 node 实跑 `showTRXfreq`）+
+  `dev_tools/test_rig_polling.py` F14/F15。
+
+### 🔐 登录页不再每次明文显示管理员口令（上报 5489，2026-12-16）
+
+- Windows 启动器每次启动都无条件导出 `MRRC_FIRST_RUN_LOGIN_USER/PASSWORD`（当前账号
+  口令，改密码后就是新口令），服务端 `AuthLoginHandler` 因此在每次打开 `/login` 时渲染
+  “First-run login / Username / Password” 明文框；`Quick Start.txt` 也每次重写当前口令。
+- 现在只有在**刚生成账号**的那次启动（`generated_login`）才导出提示并写入口令；服务端
+  `first_run_login_hint()` 按当前 `MRRC_users.db` 复核（改过口令立即消失），登录成功后清掉；
+  Quick Start 后续启动用指针替换明文。
+- 守卫：`tests/test_first_run_login.py`（启动器 AST 守卫 + 行为）。
+
 ## [V6.2.0] - 2026-10-06 — 内网穿透（Cloud Hub 应用内开通）+ TX 可靠性 + rigctld 轮询纪律
 
 **本版头号能力：不用改路由器、不用做端口映射，就能从公网访问自己的电台。**

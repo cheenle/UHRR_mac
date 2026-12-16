@@ -415,8 +415,12 @@ def load_rig_state():
     return _rig_state
 
 
-def save_rig_state(freq=None, mode=None):
-    """记录最后一次**成功**写入电台的频率/模式。"""
+def save_rig_state(freq=None, mode=None, rig_mode=None):
+    """记录最后一次**成功**写入电台的频率/模式。
+
+    `mode` 是网页 UI 模式名（USB/LSB/CW/AM/FM/DIG…），`rig_mode` 是实际发给
+    rigctld 的 hamlib 模式名（DIG 可能是 RTTY/PKTUSB…，下次恢复要原样写回）。
+    """
     global _rig_state
     changed = False
     if freq is not None:
@@ -431,6 +435,11 @@ def save_rig_state(freq=None, mode=None):
         mode = str(mode).upper()
         if _rig_state.get('mode') != mode:
             _rig_state['mode'] = mode
+            changed = True
+    if rig_mode:
+        rig_mode = str(rig_mode).strip().upper()
+        if rig_mode and _rig_state.get('rig_mode') != rig_mode:
+            _rig_state['rig_mode'] = rig_mode
             changed = True
     if not changed:
         return
@@ -597,6 +606,42 @@ def safe_next_url(next_url):
 	if not next_url or not next_url.startswith('/') or next_url.startswith('//'):
 		return _base_path.url(BASE_PATH, '/')
 	return next_url
+
+def _file_auth_valid(user, password):
+	"""FILE 鉴权：MRRC_users.db 里是否存在这条账号行（一行一个：用户名 口令）。"""
+	try:
+		content = config_io.read_text(config['SERVER']['db_users_file'])
+	except Exception:
+		return False
+	if not content:
+		return False
+	for x in content.splitlines():
+		line = x.strip()
+		if not line or line.startswith('#'):
+			continue
+		db = line.split(None, 1)
+		if len(db) == 2 and db[0] == user and db[1] == password:
+			return True
+	return False
+
+def first_run_login_hint():
+	"""首次运行登录提示（用户, 口令）；不在首次运行或口令已失效时返回 None。
+
+	启动器只在“刚生成账号”的那次启动导出 MRRC_FIRST_RUN_LOGIN_USER/PASSWORD
+	（windows/launcher.py）。这里再校验一次：账号仍在当前用户文件里才显示，
+	用户改过口令后提示立即消失（不再把口令明文挂在登录页上）。
+	"""
+	first_user = os.environ.get('MRRC_FIRST_RUN_LOGIN_USER', '')
+	first_password = os.environ.get('MRRC_FIRST_RUN_LOGIN_PASSWORD', '')
+	if not first_user or not first_password:
+		return None
+	try:
+		auth = config['SERVER'].get('auth', '')
+	except Exception:
+		return None
+	if 'FILE' in str(auth).upper() and not _file_auth_valid(first_user, first_password):
+		return None
+	return first_user, first_password
 
 class BaseHandler(tornado.web.RequestHandler):
 	def get_current_user(self):
@@ -1870,6 +1915,61 @@ def sync_freq_to_atr1000(freq):
             except:
                 pass
 
+# ==== F14：网页 UI 模式名 ↔ hamlib/rigctld 模式名（2026-12-09 上报 95aa）===========
+# 网页只提供常用模式（USB/LSB/CW/AM/FM/DIG/WFM），而 hamlib 把“数字/数据模式”拆成
+# 很多名字：FT-857 处于 DIG 时按菜单项回报 RTTY / RTTYR / PKTLSB / PKTUSB
+# （hamlib ft857.c 的 get_mode），其它机型是 DATA / PSK / PKTFM …。旧 getMode 把它们
+# 一律折叠成 USB → 用户电台在 DIG、网页却显示 USB。
+_DIG_RIG_MODES = ('RTTY', 'RTTYR', 'PKTUSB', 'PKTLSB', 'PKTFM', 'PKTAM',
+                  'DATA', 'DIG', 'PSK', 'PSKR')
+
+
+def _rig_mode_to_ui(mode):
+    """hamlib/rigctld 回报的模式名 → 网页 UI 模式名。"""
+    name = str(mode or '').strip().upper()
+    if name in _DIG_RIG_MODES:
+        return 'DIG'
+    if name == 'CWR':
+        return 'CW'
+    if name == 'AMS':
+        return 'AM'
+    return name
+
+
+def _ui_mode_to_rig(mode, observed_dig=''):
+    """网页 UI 模式名 → 发给 rigctld 的 hamlib 模式名。
+
+    UI 的 DIG 没有统一的 hamlib 名字：优先沿用这台电台回报 DIG 时用的名字
+    （读出来是什么就写回什么），从没见过就发最通用的 PKTUSB（FT-857 的
+    ft857.c 的 set_mode 把 PKTUSB 映射到 DIG）。调用方本来就是 rig 模式名
+    （如 reassert 存的原始值）时原样返回。
+    """
+    name = str(mode or '').strip().upper()
+    if name in _DIG_RIG_MODES and name != 'DIG':
+        return name
+    if name == 'DIG':
+        return str(observed_dig or '').strip().upper() or 'PKTUSB'
+    return name
+
+
+def _broadcast_mode_to_clients(mode):
+    """把模式广播给控制通道客户端（电台面板/第三方软件改模式时页面跟随）。
+
+    与 _broadcast_freq_to_clients 同一条纪律：后台线程只能经 MAIN_IOLOOP 写 WS。
+    """
+    def _send():
+        for client in list(globals().get('ControlTRXHandlerClients') or []):
+            try:
+                if client.ws_connection and not client.close_code:
+                    safe_ws_write(client, f"getMode:{mode}")
+            except Exception:
+                pass
+    try:
+        MAIN_IOLOOP.add_callback(_send)
+    except Exception as e:
+        logger.debug(f"模式广播失败: {e}")
+
+
 def _broadcast_freq_to_clients(freq):
     """把频率广播给控制通道客户端（页面据此更新显示）。
 
@@ -1897,15 +1997,16 @@ def _broadcast_freq_to_clients(freq):
 # 独立的频率同步线程 - 不依赖WebSocket客户端连接
 class FrequencySyncThread(threading.Thread):
     """
-    独立的频率同步线程
+    独立的频率/模式同步线程 - 不依赖WebSocket客户端连接
     定期从rigctld读取频率并同步到ATR-1000代理
-    支持第三方软件（JTDX、flrig等）频率变更联动
+    支持第三方软件（JTDX、flrig等）频率/模式变更联动（F9 / F14）
     """
     def __init__(self):
         threading.Thread.__init__(self)
         self.daemon = True
         self.running = True
         self.last_freq = 0
+        self.last_mode = ''
         self.sync_interval = 2.0  # 同步间隔（秒）
         
     def run(self):
@@ -1926,6 +2027,15 @@ class FrequencySyncThread(threading.Thread):
                     _broadcast_freq_to_clients(current_freq)   # 页面跟随外部改频（F9）
                     self.last_freq = current_freq
                     logger.debug(f"🔄 频率同步: {current_freq/1000:.1f}kHz")
+
+                # F14（2026-12-09 上报 95aa）：模式跟随。网页只在连接时 getMode 一次，
+                # 以前电台面板/第三方软件改模式后页面永远不更新。与频率同一轮询问
+                # （CTRX.getMode 归一成 UI 模式名），变了才广播 getMode:<值>。
+                current_mode = CTRX.getMode()
+                if current_mode and current_mode != self.last_mode:
+                    self.last_mode = current_mode
+                    _broadcast_mode_to_clients(current_mode)
+                    logger.debug(f"🔄 模式同步: {current_mode}")
                     
             except Exception as e:
                 logger.debug(f"频率同步线程异常: {e}")
@@ -3185,21 +3295,6 @@ class TRXRIG:
 		finally:
 			sock.close()
 	
-	def _get_default_passband(self, mode):
-		"""Get default passband for mode"""
-		passbands = {
-			"USB": 2400,
-			"LSB": 2400,
-			"AM": 6000,
-			"FM": 12000,
-			# 广播 FM 需 ~150kHz 通带（实测 IC-R9000 hamlib caps: WFM Normal = 150.0000 kHz）。
-			# 不加这条会落到 fallback 2400，发出 M WFM 2400。
-			"WFM": 150000,
-			"CW": 500,
-			"RTTY": 2200
-		}
-		return passbands.get(mode.upper(), 2400)
-
 	def setRFGain(self, level):
 		"""IC-M710 RF 增益 1-9 档（hamlib L RF → icm710 NMEA RFG 命令）"""
 		try:
@@ -3346,55 +3441,95 @@ class TRXRIG:
 		
 	def setMode(self,MODE):
 		logger.info(f"Setting mode to: {MODE}")
+		requested = str(MODE or '').strip().upper()
+		ui_mode = _rig_mode_to_ui(requested)   # RTTY/PKTUSB/DATA… 都归到 UI 的 DIG
 		if self.rig == "rigctld_daemon":
-			pb = self._get_default_passband(MODE)
-			mode_cmd = f"M {MODE.upper()} {pb}"
-			
-			sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-			try:
-				sock.settimeout(3)
-				sock.connect((self.rigctld_host, self.rigctld_port))
-				sock.sendall((mode_cmd + '\n').encode())
-				response = sock.recv(1024).decode().strip()
-				logger.debug(f"rigctld mode response to '{mode_cmd}': {response}")
-				if response == "RPRT 0":
-					self.infos["MODE"] = MODE.upper()
-					save_rig_state(mode=MODE.upper())   # F11：同 setFreq（模式读取同样是虚拟的）
-					logger.info(f"✓ Mode set to {MODE} via rigctld")
-				elif response.startswith("RPRT -"):
-					# 电台明确拒绝：绝不本地记为成功，否则 UI 显示已切换而实际没有。
-					# 不写 infos["MODE"]，末尾返回旧模式 → 广播 getMode:<旧> → 前端自动回滚。
-					logger.error(f"✗ Mode {MODE} rejected by rig: {response}")
-				else:
-					logger.warning(f"Mode response unexpected: {response!r}, storing locally")
-					self.infos["MODE"] = MODE.upper()
-			except Exception as e:
-				logger.error(f"Error communicating with rigctld for mode command '{mode_cmd}': {e}")
-				self.infos["MODE"] = MODE.upper()
-			finally:
-				sock.close()
+			# F14：DIG 没有统一的 hamlib 名字 —— 优先用本机最近一次回报 DIG 时
+			# 用的名字（读出来是什么就写回什么），其次用落盘的 rig_mode，
+			# 兜底 PKTUSB（FT-857 ft857.c 把 PKTUSB 映射到 DIG）。
+			observed_dig = getattr(self, '_dig_rig_mode', '') or str(_rig_state.get('rig_mode') or '')
+			rig_mode = _ui_mode_to_rig(requested, observed_dig)
+			attempts = [rig_mode]
+			if ui_mode == 'DIG':
+				# 同一个 DIG 在不同后端/菜单下叫法不同；某些后端 set_mode 只收
+				# RTTY/PKTUSB/PKTFM（FT-857 的 ft857.c 就不收 RTTYR/PKTLSB）——
+				# 名字被拒时依次退回最通用的 PKTUSB / RTTY，别让用户点不动。
+				for fallback in ('PKTUSB', 'RTTY'):
+					if fallback not in attempts:
+						attempts.append(fallback)
+			# F15（2026-12-09 上报 95aa）：passband 必须发 0（radio backend default）。
+			# 旧代码按模式硬编码 2400/6000/500/120000/150000，而 FT-857 的 hamlib
+			# 后端（ft857.c set_mode）对任何非 RIG_PASSBAND_NORMAL(0)/NOCHANGE(-1)
+			# 的宽度直接返回 -RIG_EINVAL → rigctld 回 `RPRT -1` → 用户在网页上点
+			# 任何模式都“设置不了模式”。0 是所有 backend 都认的默认通带写法。
+			ok = False
+			store_locally = False
+			network_error = False
+			last_response = ''
+			accepted_mode = rig_mode
+			for cand in attempts:
+				mode_cmd = f"M {cand} 0"
+				sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+				try:
+					sock.settimeout(3)
+					sock.connect((self.rigctld_host, self.rigctld_port))
+					sock.sendall((mode_cmd + '\n').encode())
+					last_response = sock.recv(1024).decode().strip()
+					logger.debug(f"rigctld mode response to '{mode_cmd}': {last_response}")
+				except Exception as e:
+					logger.error(f"Error communicating with rigctld for mode command '{mode_cmd}': {e}")
+					network_error = True
+				finally:
+					sock.close()
+				if network_error:
+					break
+				if last_response == "RPRT 0":
+					ok = True
+					accepted_mode = cand
+					break
+				if last_response.startswith("RPRT -"):
+					continue   # 电台拒绝：试试下一个候选（仅 DIG 有多个）
+				store_locally = True
+				break
+			if ok:
+				self.infos["MODE"] = ui_mode
+				if ui_mode == 'DIG':
+					self._dig_rig_mode = accepted_mode
+				save_rig_state(mode=MODE.upper(), rig_mode=accepted_mode)   # F11：同 setFreq（模式读取同样是虚拟的）
+				logger.info(f"✓ Mode set to {ui_mode} via rigctld ({accepted_mode})")
+			elif network_error:
+				self.infos["MODE"] = ui_mode
+			elif store_locally:
+				logger.warning(f"Mode response unexpected: {last_response!r}, storing locally")
+				self.infos["MODE"] = ui_mode
+			else:
+				# 电台明确拒绝：绝不本地记为成功，否则 UI 显示已切换而实际没有。
+				# 不写 infos["MODE"]，末尾返回旧模式 → 广播 getMode:<旧> → 前端自动回滚。
+				logger.error(f"✗ Mode {ui_mode} rejected by rig: {last_response}")
 		elif not self.rig:
-			self.infos["MODE"] = MODE
-			logger.info(f"Simulated: Mode set to {MODE}")
+			self.infos["MODE"] = ui_mode
+			logger.info(f"Simulated: Mode set to {ui_mode}")
 		else:
 			try:
 				vfo = self.infos.get("VFO", 1)  # Default to VFO A
-				# Convert mode string to Hamlib mode constant
+				# hamlib 的 rmode_t 是位标志（rig.h）：AM=1<<0, CW=1<<1, USB=1<<2,
+				# LSB=1<<3, RTTY=1<<4, FM=1<<5, WFM=1<<6, CWR=1<<7, RTTYR=1<<8,
+				# AMS=1<<9, PKTLSB=1<<10, PKTUSB=1<<11, PKTFM=1<<12。
+				# 旧表是 1..9 的顺序号，整体错位（只影响 direct-hamlib 路径）。
 				mode_map = {
-					"LSB": 1, "USB": 2, "CW": 3, "FM": 4, "AM": 5,
-					"RTTY": 6, "CWR": 7, "RTTYR": 8, "AMS": 9,
-					# hamlib 真实枚举: AM=1,CW=2,USB=3,LSB=4,RTTY=5,FM=6,WFM=7。
-					# 上表既存整体错位（只影响 direct-hamlib 路径，R9000 走 rigctld 不可达），
-					# 此处只补 WFM，不动其它值以免改变其它机型行为。
-					"WFM": 7
+					"AM": 1, "CW": 2, "USB": 4, "LSB": 8, "RTTY": 16, "FM": 32,
+					"WFM": 64, "CWR": 128, "RTTYR": 256, "AMS": 512,
+					"PKTLSB": 1024, "PKTUSB": 2048, "PKTFM": 4096,
 				}
-				hamlib_mode = mode_map.get(MODE.upper(), 2)  # Default to USB
-				pb = 0  # Use default passband
-				
-				result = self.rig.rig_set_mode(vfo, hamlib_mode, pb)
+				rig_mode = _ui_mode_to_rig(requested, getattr(self, '_dig_rig_mode', ''))
+				hamlib_mode = mode_map.get(rig_mode)
+				if hamlib_mode is None:
+					logger.error(f"Unsupported mode for direct hamlib: {requested}")
+					return self.infos.get("MODE", "USB")
+				result = self.rig.rig_set_mode(vfo, hamlib_mode, 0)
 				if result == 0:
-					self.infos["MODE"] = MODE
-					logger.info(f"Mode set to {MODE}")
+					self.infos["MODE"] = ui_mode
+					logger.info(f"Mode set to {ui_mode}")
 				else:
 					logger.error(f"Failed to set mode, error code: {result}")
 			except Exception as e:
@@ -3419,16 +3554,18 @@ class TRXRIG:
 						
 					mode_parts = mode_str.split()
 					if mode_parts:
-						mode = mode_parts[0].strip().upper()
-						# Map rigctl mode names to standard names
-						mode_map = {
-							"PKTUSB": "USB", "PKTLSB": "LSB", "DATA": "USB",
-							"DIG": "USB", "RTTY": "USB", "PSK": "USB"
-						}
-						mode = mode_map.get(mode, mode)
-						self.infos["MODE"] = mode
-						logger.info(f"Current mode from rigctld: {mode}")
-						return mode
+						raw_mode = mode_parts[0].strip().upper()
+						if raw_mode in ('NONE', 'RPRT'):
+							# hamlib 副本为空时回的是 "None"（或只有通带）——绝不能当模式名，
+							# 否则界面会被刷成 NONE；沿用上次已知值。
+							return self.infos.get("MODE", "USB")
+						ui_mode = _rig_mode_to_ui(raw_mode)
+						if ui_mode == 'DIG':
+							# 记住这台电台回报 DIG 时用的 rig 模式名，setMode('DIG') 原样写回
+							self._dig_rig_mode = raw_mode
+						self.infos["MODE"] = ui_mode
+						logger.debug(f"Current mode from rigctld: {raw_mode} -> {ui_mode}")
+						return ui_mode
 				except Exception as e:
 					logger.error(f"Error parsing mode response '{mode_str}': {e}")
 		elif not self.rig:
@@ -3438,12 +3575,19 @@ class TRXRIG:
 				vfo = self.infos.get("VFO", 1)  # Default to VFO A
 				mode, passband = self.rig.rig_get_mode(vfo)
 				if mode >= 0:
-					# Convert Hamlib mode constant to string
+					# hamlib rmode_t 是位标志（rig.h），不是 1..9 的顺序号（旧表整体错位）
 					mode_map = {
-						1: "LSB", 2: "USB", 3: "CW", 4: "FM", 5: "AM",
-						6: "RTTY", 7: "CWR", 8: "RTTYR", 9: "AMS"
+						1: "AM", 2: "CW", 4: "USB", 8: "LSB", 16: "RTTY", 32: "FM",
+						64: "WFM", 128: "CWR", 256: "RTTYR", 512: "AMS",
+						1024: "PKTLSB", 2048: "PKTUSB", 4096: "PKTFM",
 					}
-					mode_str = mode_map.get(mode, "USB")
+					raw_mode = mode_map.get(mode, "")
+					if not raw_mode:
+						logger.warning(f"Unknown hamlib mode flag {mode}, keeping stored mode")
+						return self.infos.get("MODE", "USB")
+					if _rig_mode_to_ui(raw_mode) == 'DIG':
+						self._dig_rig_mode = raw_mode
+					mode_str = _rig_mode_to_ui(raw_mode)
 					self.infos["MODE"] = mode_str
 					self.infos["WIDTH"] = passband
 					logger.info(f"Current mode: {mode_str}, passband: {passband}")
@@ -5276,9 +5420,9 @@ class AuthLoginHandler(BaseHandler):
 		error_html = '<div class="login-error">' + error_msg + '</div>' if error_msg else ''
 		first_run_html = ''
 		try:
-			first_user = os.environ.get('MRRC_FIRST_RUN_LOGIN_USER', '')
-			first_password = os.environ.get('MRRC_FIRST_RUN_LOGIN_PASSWORD', '')
-			if first_user and first_password and self.request.remote_ip in ('127.0.0.1', '::1'):
+			hint = first_run_login_hint()
+			if hint and self.request.remote_ip in ('127.0.0.1', '::1'):
+				first_user, first_password = hint
 				first_run_html = (
 					'<div class="login-help">First-run login<br>'
 					'Username: <b>' + html.escape(first_user, quote=True) + '</b><br>'
@@ -5464,6 +5608,9 @@ body{
 				self.set_secure_cookie("user", self.get_argument("name"), path=_base_path.cookie_path(BASE_PATH))
 				self.set_cookie("callsign", self.get_argument("name"), path=_base_path.cookie_path(BASE_PATH))
 				self.set_cookie("autha", "1", path=_base_path.cookie_path(BASE_PATH))
+				# 首次运行提示到此为止：登录成功后不再明文挂在 /login 上。
+				os.environ.pop('MRRC_FIRST_RUN_LOGIN_USER', None)
+				os.environ.pop('MRRC_FIRST_RUN_LOGIN_PASSWORD', None)
 			else:
 				writte_log("Auth error for CallSign:"+str(self.get_argument("name")))
 				next_url = safe_next_url(self.get_argument('next', '/'))
@@ -5475,16 +5622,7 @@ body{
 		retval = False
 		if (user!="" and password!=""):
 			if config['SERVER']['auth'].find("FILE") != -1: #test with users db file
-				content = config_io.read_text(config['SERVER']['db_users_file'])
-				if content:
-					for x in content.splitlines():
-						line = x.strip()
-						if not line or line.startswith("#"):
-							continue
-						db = line.split(None, 1)
-						if len(db) == 2 and db[0] == user and db[1] == password:
-							retval = True
-							break
+				retval = _file_auth_valid(user, password)
 			if not retval and config['SERVER']['auth'].find("PAM") != -1:#test with pam module
 				if config['SERVER']['pam_account'].find(user) != -1:
 					import pam
