@@ -103,10 +103,11 @@
   <div class="card" data-keys="20261216-091450-5489 每次登录界面会提示管理员密码，改密码后依旧提示改后密码 产品缺陷 20261216-091450-5489 登录界面提示管理员密码 改密码后依旧提示 首启登录提示 First-run login MRRC_FIRST_RUN_LOGIN_PASSWORD AuthLoginHandler ensure_users MRRC_users.db 明文口令 提示框不消失 6.2.0">
     <div class="row" style="justify-content:space-between">
       <h3 style="margin:0">编号 <span class="id">20261216-091450-5489</span></h3>
-      <span class="pill no">已答复 · 待修复 · 产品缺陷</span>
+      <span class="pill ok">已修复 · V6.2.1 · 产品缺陷</span>
     </div>
     <p class="muted" style="margin:8px 0 2px">上报时间 2026-12-16T09:14:46 · 描述：<strong>每次登录界面会提示管理员密码，改密码后依旧提示改后密码</strong></p>
     <p class="muted" style="margin:2px 0 10px">上报版本 6.2.0 · 包体积 142 KB</p>
+    <p><strong>已修复 · V6.2.1</strong>：启动器只在首次生成账号的那次启动下发登录提示；服务端按当前 MRRC_users.db 复核提示口令（改过口令立即消失），登录成功后清除；Quick Start 后续启动不再写入明文口令。改动在 MRRC 主脚本与 launcher（PYZ 内），随 V6.2.1 安装包发布。</p>
 
     <h3>结论</h3>
     <p>登录页每次显示管理员明文密码，是首启提示未限次，非登录失败</p>
@@ -126,7 +127,7 @@
       <li>让提示框与你的口令保持一致：用记事本打开 %LOCALAPPDATA%\MRRC\MRRC_users.db，把 admin 后面那串口令改成新口令，按 UTF-8 保存，然后重启 MRRC 启动器</li>
       <li>若提示框仍显示旧口令，说明你改的是另一个文件：以诊断包里的 MRRC.conf 中 [SERVER] db_users_file 指向的文件为准，Windows 安装版默认就是这个 %LOCALAPPDATA%\MRRC\MRRC_users.db</li>
       <li>不想让屏幕暴露口令：登录页提示只在本机 127.0.0.1 访问时出现，用手机或另一台电脑访问 https://&lt;本机IP&gt;:8877 不会显示该提示框</li>
-      <li>该提示框本应只在首次运行时出现，这是启动器与服务端的已知实现缺陷，后续版本会改成仅在首次生成口令时显示；在那之前请按上面两步让口令与你自己的设置一致</li>
+      <li>该提示框本应只在首次运行时出现。V6.2.1 已修复（仅首次生成账号时提示一次，改密码/登录后即消失）；若仍在用 6.2.0 及更早版本，请先按上面两步让口令与你自己的设置一致</li>
       <li>顺手满足：把 MRRC 控制台的默认窗口与 Quick Start.txt 一并看护好（它们同样含明文口令），不要在公用电脑上长期开着登录页</li>
     </ol>
 
@@ -146,12 +147,13 @@ web界面设置不了模式，电台改变模式后界面不跟随切换
 电台使用DIG模式，而界面显示USB模式 电台 20261209-211136-95aa FT857D 14.270.55 只显示14.270 DIG USB 模式不跟随 setMode getMode PKTUSB RPRT -1 showTRXfreq freq-100hz 6.2.0">
     <div class="row" style="justify-content:space-between">
       <h3 style="margin:0">编号 <span class="id">20261209-211136-95aa</span></h3>
-      <span class="pill no">已答复 · 待修复 · 电台</span>
+      <span class="pill ok">已修复 · V6.2.1 · 电台</span>
     </div>
     <p class="muted" style="margin:8px 0 2px">上报时间 2026-12-09T21:11:22 · 描述：<strong>FT857D频率显示不全，14.270.55只显示14.270
 web界面设置不了模式，电台改变模式后界面不跟随切换
 电台使用DIG模式，而界面显示USB模式</strong></p>
     <p class="muted" style="margin:2px 0 10px">上报版本 6.2.0 · 包体积 92 KB</p>
+    <p><strong>已修复 · V6.2.1</strong>：频率末两位恢复刷新；网页切模式改用后端默认通带（passband 0，FT-857 不再回 RPRT -1）；电台 DIG 显示为 DIG，模式变化经轮询广播跟随；页面模式菜单新增 DIG。改动在 MRRC 主脚本与前端，随 V6.2.1 安装包发布（不走热修）。</p>
 
     <h3>结论</h3>
     <p>DIG 被映射成 USB、模式不轮询；移动端 100Hz 两位不刷新</p>
@@ -161,18 +163,18 @@ web界面设置不了模式，电台改变模式后界面不跟随切换
       <li>模式不跟随：服务端只有频率同步线程会广播 getFreq，模式仅在连接/初始化或网页手动切换时读一次，没有定期 getMode 广播，所以电台面板改模式后网页永远收不到通知（MRRC `FrequencySyncThread.run` 只调 `_broadcast_freq_to_clients`）。</li>
       <li>DIG 显示成 USB：`CTRX.getMode` 的 mode_map 把 PKTUSB/PKTLSB/DATA/DIG/RTTY/PSK 一律折叠为 USB（MRRC 约 3424 行），电台处于 DIG 时网页必然显示 USB。</li>
       <li>频率末两位不刷新：`www/controls.js` 的 `showTRXfreq` 中 100Hz/10Hz 赋值被 `if (document.getElementById("freq-100mhz"))` 包住，而 `mobile_modern.html` 没有该元素（只有 freq-10mhz…freq-1khz + freq-100hz/freq-10hz），因此初始下发与外部改频只更新 5 位 kHz，末两位留在 00，看起来就是「14.270.55 只显示 14.270」。</li>
-      <li>网页切模式失败有真实回执：日志 `✗ Mode AM rejected by rig: RPRT -1`、`Mode WFM rejected by rig: RPRT -1`，是电台/后端拒绝，MRRC 已正确回滚（不写 infos），前端模式表本身也只有 USB/LSB/CW/AM/FM 五档，没有 DIG/PKT。</li>
+      <li>网页切模式失败有真实回执：日志 `✗ Mode AM rejected by rig: RPRT -1`、`Mode WFM rejected by rig: RPRT -1`。（V6.2.1 复核纠正：不只是电台拒绝 —— MRRC 发出的 passband 宽度 2400/6000/150000 被 hamlib FT-857 后端（ft857.c）直接判 RIG_EINVAL；改成发 0 后切模式正常。前端模式表也在 V6.2.1 补上了 DIG。）</li>
       <li>附带项与本次三问无关：音频最低健康度 67.2%（尾部日志实测 100.0%）、一次 IOLoop 9.9s 卡顿，属设备/性能抖动，不是模式与频率问题的成因。</li>
     </ul>
 
     <h3>你要做的</h3>
     <ol>
-      <li>网页当前没有 DIG 档，DIG 收发请在电台面板切模式（网页只认 USB/LSB/CW/AM/FM），此时网页会显示 USB 属已知缺陷。</li>
+      <li>V6.2.1 已修复：网页模式菜单与移动端循环已有 DIG 档；旧版本（6.2.0 及更早）网页没有 DIG 档，只能电台面板切且会显示 USB。</li>
       <li>要看到 100Hz/10Hz 末两位，用页面频率输入框填 14270.55（kHz）再确认，或点上下调频按钮；这两条路径会正确刷新末两位（电台面板直接改频后末两位可能仍停在 00）。</li>
       <li>若切 AM/WFM 时模式弹回，说明该机型/当前波段不接受（日志已回 RPRT -1），改用电台面板切换，不必反复点。</li>
       <li>核对 Device Config：机型选 FT-857、串口 COM3、速率 9600，与 FT-857D 菜单 57 项 CAT RATE 保持一致，再保存。</li>
       <li>声音若有断续，音频设备改选 WASAPI 低延迟条目（现为 MME「扬声器 (3- Realtek High Definition Audio)」），并试关 WDSP NR2。</li>
-      <li>在答复页检索 #20261209-211136-95aa 查看修复版本；本问题需改代码，修复后可经热修下发，重启 MRRC 即生效。</li>
+      <li>本问题已随 V6.2.1 安装包修复（改动在 MRRC 主脚本与前端，不走热修）；装 6.2.1 后重启即生效。</li>
     </ol>
 
     <h3>证据（原始行）</h3>
