@@ -57,6 +57,15 @@ vm_ps() {
 		"\$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $1")
 	ssh -o ConnectTimeout=10 "$HOST" "ssh -o BatchMode=yes -o StrictHostKeyChecking=no ${VM_USER}@${VM_IP} powershell -NoProfile -EncodedCommand $b64"
 }
+# 直接调用 vm_ps（不经 run → eval）：eval 会把 PowerShell 的 $env / $LASTEXITCODE
+# 当成 bash 变量再展开一次，set -u 下直接报 `env: 未绑定的变量`（V6.2.1 实测）。
+run_vm_ps() {
+	if [ "$DRY_RUN" = 1 ]; then
+		echo "   [dry-run] vm_ps $1"
+	else
+		vm_ps "$1"
+	fi
+}
 
 log "检查 $HOST / Win11 VM 可达性"
 if [ "$DRY_RUN" = 0 ]; then
@@ -113,10 +122,10 @@ PY"
 	run "ssh $HOST 'scp -q -o BatchMode=yes /tmp/mrrc_build_src.zip ${VM_USER}@${VM_IP}:C:/tmp/mrrc_build_src.zip'"
 
 	log "VM 上构建（解压 → PyInstaller → Inno Setup）"
-	run "vm_ps \"Set-Location '${VM_REPO}'; Expand-Archive -Path C:\\tmp\\mrrc_build_src.zip -DestinationPath '${VM_REPO}' -Force; \$env:PATH='${VM_REPO}\\venv\\Scripts;'+\$env:PATH; powershell -NoProfile -ExecutionPolicy Bypass -File packaging\\windows\\build.ps1 > C:\\tmp\\build_release.log 2>&1; \\\"build exit=\$LASTEXITCODE\\\"; Get-Content C:\\tmp\\build_release.log -Tail 3\""
+	run_vm_ps "Set-Location '${VM_REPO}'; Expand-Archive -Path C:\\tmp\\mrrc_build_src.zip -DestinationPath '${VM_REPO}' -Force; \$env:PATH='${VM_REPO}\\venv\\Scripts;'+\$env:PATH; powershell -NoProfile -ExecutionPolicy Bypass -File packaging\\windows\\build.ps1 > C:\\tmp\\build_release.log 2>&1; \"build exit=\$LASTEXITCODE\"; Get-Content C:\\tmp\\build_release.log -Tail 3"
 
 	log "VM 上跑热修通道验收（在打包产物上）"
-	run "vm_ps \"Set-Location '${VM_REPO}'; & '${VM_REPO}\\venv\\Scripts\\python.exe' packaging\\hotfix\\verify_hotfix.py --app '${VM_REPO}\\dist\\windows\\MRRC' --repo '${VM_REPO}' 2>&1 | Select-Object -Last 12\""
+	run_vm_ps "Set-Location '${VM_REPO}'; & '${VM_REPO}\\venv\\Scripts\\python.exe' packaging\\hotfix\\verify_hotfix.py --app '${VM_REPO}\\dist\\windows\\MRRC' --repo '${VM_REPO}' 2>&1 | Select-Object -Last 12"
 fi
 
 # ---------- 2. 取回产物 ----------
