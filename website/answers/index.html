@@ -100,6 +100,47 @@
 
   <h2>答复列表</h2>
 
+  <div class="card" data-keys="20261216-091450-5489 每次登录界面会提示管理员密码，改密码后依旧提示改后密码 产品缺陷 20261216-091450-5489 登录界面提示管理员密码 改密码后依旧提示 首启登录提示 First-run login MRRC_FIRST_RUN_LOGIN_PASSWORD AuthLoginHandler ensure_users MRRC_users.db 明文口令 提示框不消失 6.2.0">
+    <div class="row" style="justify-content:space-between">
+      <h3 style="margin:0">编号 <span class="id">20261216-091450-5489</span></h3>
+      <span class="pill no">已答复 · 待修复 · 产品缺陷</span>
+    </div>
+    <p class="muted" style="margin:8px 0 2px">上报时间 2026-12-16T09:14:46 · 描述：<strong>每次登录界面会提示管理员密码，改密码后依旧提示改后密码</strong></p>
+    <p class="muted" style="margin:2px 0 10px">上报版本 6.2.0 · 包体积 142 KB</p>
+
+    <h3>结论</h3>
+    <p>登录页每次显示管理员明文密码，是首启提示未限次，非登录失败</p>
+
+    <h3>诊断</h3>
+    <ul>
+      <li>Windows 启动器 windows/launcher.py:main() 里的 ensure_users() 每次都返回账户口令（改过密码就返回新口令），但紧接着无条件导出 MRRC_FIRST_RUN_LOGIN_USER/PASSWORD（launcher.py:880-882），只在 generated_login 时打印/写入才是原本的设计</li>
+      <li>服务端 MRRC 的 AuthLoginHandler.get()（约 5277-5286 行）只要发现这两个环境变量、且来源是本机 127.0.0.1，就在登录页渲染 “First-run login / Username / Password” 提示框 —— 因此每次打开 /login 都会显示当前口令，改密码后显示改后的新口令</li>
+      <li>这不是登录失败：服务端日志末尾没有 Auth error / 401 记录，自动体检也显示启动 24 次无崩溃痕迹；末尾的 SSLV3_ALERT_CERTIFICATE_UNKNOWN 是自签名证书的正常噪声</li>
+      <li>改写密码后提示框跟随变化的机制来自同一路径：启动器每次启动都读 %LOCALAPPDATA%\MRRC\MRRC_users.db 的账号行并写进 Quick Start.txt 与登录页提示</li>
+      <li>副作用：口令明文长期显示在登录页（仅本机访问时），属于该提示“本应只出现在首次运行”的实现遗漏</li>
+    </ul>
+
+    <h3>你要做的</h3>
+    <ol>
+      <li>先说明：这个提示框不是报错，它显示的就是当前有效登录口令（用户名 admin + 该密码），照它输入即可登录</li>
+      <li>让提示框与你的口令保持一致：用记事本打开 %LOCALAPPDATA%\MRRC\MRRC_users.db，把 admin 后面那串口令改成新口令，按 UTF-8 保存，然后重启 MRRC 启动器</li>
+      <li>若提示框仍显示旧口令，说明你改的是另一个文件：以诊断包里的 MRRC.conf 中 [SERVER] db_users_file 指向的文件为准，Windows 安装版默认就是这个 %LOCALAPPDATA%\MRRC\MRRC_users.db</li>
+      <li>不想让屏幕暴露口令：登录页提示只在本机 127.0.0.1 访问时出现，用手机或另一台电脑访问 https://&lt;本机IP&gt;:8877 不会显示该提示框</li>
+      <li>该提示框本应只在首次运行时出现，这是启动器与服务端的已知实现缺陷，后续版本会改成仅在首次生成口令时显示；在那之前请按上面两步让口令与你自己的设置一致</li>
+      <li>顺手满足：把 MRRC 控制台的默认窗口与 Quick Start.txt 一并看护好（它们同样含明文口令），不要在公用电脑上长期开着登录页</li>
+    </ol>
+
+    <h3>证据（原始行）</h3>
+    <ul>
+      <li># 用户描述：每次登录界面会提示管理员密码，改密码后依旧提示改后密码</li>
+      <li>上报版本=6.2.0</li>
+      <li>启动次数：24 次，时间跨度 2026-12-14 20:45:42 → 2026-12-16 09:13:45 —— 无崩溃痕迹</li>
+      <li>2026-12-16 09:13:45,022 - tornado.general - WARNING - SSL Error on 1496 ('127.0.0.1', 50346): [SSL: SSLV3_ALERT_CERTIFICATE_UNKNOWN]</li>
+      <li>热修覆盖层：未见启用记录</li>
+    </ul>
+
+  </div>
+
   <div class="card" data-keys="20261209-211136-95aa FT857D频率显示不全，14.270.55只显示14.270
 web界面设置不了模式，电台改变模式后界面不跟随切换
 电台使用DIG模式，而界面显示USB模式 电台 20261209-211136-95aa FT857D 14.270.55 只显示14.270 DIG USB 模式不跟随 setMode getMode PKTUSB RPRT -1 showTRXfreq freq-100hz 6.2.0">
