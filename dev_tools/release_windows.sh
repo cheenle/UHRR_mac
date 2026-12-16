@@ -122,10 +122,13 @@ PY"
 	run "ssh $HOST 'scp -q -o BatchMode=yes /tmp/mrrc_build_src.zip ${VM_USER}@${VM_IP}:C:/tmp/mrrc_build_src.zip'"
 
 	log "VM 上构建（解压 → PyInstaller → Inno Setup）"
-	run_vm_ps "Set-Location '${VM_REPO}'; Expand-Archive -Path C:\\tmp\\mrrc_build_src.zip -DestinationPath '${VM_REPO}' -Force; \$env:PATH='${VM_REPO}\\venv\\Scripts;'+\$env:PATH; powershell -NoProfile -ExecutionPolicy Bypass -File packaging\\windows\\build.ps1 > C:\\tmp\\build_release.log 2>&1; \"build exit=\$LASTEXITCODE\"; Get-Content C:\\tmp\\build_release.log -Tail 3"
+	# 构建失败必须中止：V6.2.1 实测 build.ps1 在 unittest 步挂掉（exit=1），旧脚本只把
+	# `build exit=1` 打进日志就继续跑，把上版遗留的 6.2.0 exe 当 6.2.1 发了出去。
+	# 现在：非 0 → throw（ssh 非 0 退出 → set -e 中止）；并核对产物里的 version.txt。
+	run_vm_ps "Set-Location '${VM_REPO}'; Expand-Archive -Path C:\\tmp\\mrrc_build_src.zip -DestinationPath '${VM_REPO}' -Force; \$env:PATH='${VM_REPO}\\venv\\Scripts;'+\$env:PATH; powershell -NoProfile -ExecutionPolicy Bypass -File packaging\\windows\\build.ps1 > C:\\tmp\\build_release.log 2>&1; \$rc=\$LASTEXITCODE; Get-Content C:\\tmp\\build_release.log -Tail 3; 'build exit=' + \$rc; if (\$rc -ne 0) { Get-Content C:\\tmp\\build_release.log -Tail 30; throw \"build.ps1 failed (exit=\$rc)\" }; \$v=(Get-Content '${VM_REPO}\\dist\\windows\\MRRC\\version.txt' -Raw).Trim(); if (\$v -ne '${VERSION}') { throw \"product version.txt is '\$v', expected '${VERSION}'\" }; 'product version.txt=' + \$v"
 
 	log "VM 上跑热修通道验收（在打包产物上）"
-	run_vm_ps "Set-Location '${VM_REPO}'; & '${VM_REPO}\\venv\\Scripts\\python.exe' packaging\\hotfix\\verify_hotfix.py --app '${VM_REPO}\\dist\\windows\\MRRC' --repo '${VM_REPO}' 2>&1 | Select-Object -Last 12"
+	run_vm_ps "Set-Location '${VM_REPO}'; & '${VM_REPO}\\venv\\Scripts\\python.exe' packaging\\hotfix\\verify_hotfix.py --app '${VM_REPO}\\dist\\windows\\MRRC' --repo '${VM_REPO}' 2>&1 | Select-Object -Last 12; if (\$LASTEXITCODE -ne 0) { throw \"verify_hotfix failed (exit=\$LASTEXITCODE)\" }"
 fi
 
 # ---------- 2. 取回产物 ----------
@@ -143,6 +146,18 @@ if [ "$DRY_RUN" = 0 ]; then
 	# 而 make_latest_json.py 是事后算哈希的，所以 sha 还对得上：用户点【回退】
 	# 会静默装上新版，没有任何报错。
 	PREV="$(python3 -c "import json;print(json.load(open('website/downloads/latest.json')).get('latest',''))" 2>/dev/null || true)"
+	# 产物身份闸门：构建失败/没产出新包时，取回的会是上一版的旧 exe（V6.2.1 实测：
+	# VM 上 unittest 失败，旧脚本仍把 6.2.0 的 exe 命名成 6.2.1 发了出去，SHA 与上一版相同）。
+	if [ -n "$PREV" ] && [ "$PREV" != "$VERSION" ]; then
+		PREV_EXE="website/downloads/MRRC-Setup-${PREV}.exe"
+		if [ -f "$PREV_EXE" ]; then
+			PREV_SHA="$(shasum -a 256 "$PREV_EXE" | awk '{print $1}')"
+			if [ "$SHA" = "$PREV_SHA" ]; then
+				echo "❌ 取回产物与上一版 ${PREV} 的 exe 逐字节相同（SHA ${SHA}）—— 构建没有产出新包，拒绝发布"
+				exit 1
+			fi
+		fi
+	fi
 	if [ -n "$PREV" ] && [ "$PREV" != "$VERSION" ]; then
 		ARCH="website/downloads/MRRC-Setup-${PREV}.exe"
 		if [ -f "$ARCH" ]; then

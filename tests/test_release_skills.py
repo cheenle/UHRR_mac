@@ -152,7 +152,7 @@ class SkillFactTests(unittest.TestCase):
         rw_lines = (ROOT / "dev_tools" / "release_windows.sh").read_text(
             encoding="utf-8", errors="replace").splitlines()
         cases = [
-            (r"`release_windows\.sh:(\d+)` 只把 `build exit=", "build exit="),
+            (r"`release_windows\.sh:(\d+)` 现在会在 `build exit=", "build exit="),
             (r"`release_windows\.sh:(\d+)` 会在打包产物上跑", "verify_hotfix.py"),
         ]
         for pattern, needle in cases:

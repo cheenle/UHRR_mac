@@ -44,7 +44,7 @@ hamlib（含 `rigctld.exe`）用 `packaging/windows/collect_hamlib.ps1` 收集�
 
 ## 证明产物真的含本次代码（**不要**只看退出码）
 
-`release_windows.sh:116` 只把 `build exit=$LASTEXITCODE` 打进日志。**退出码不是证据**——
+`release_windows.sh:128` 现在会在 `build exit=` 非 0 时 throw 中止，并核对产物里的 `version.txt` == 本次版本（V6.2.1 实测：旧脚本只把退出码写进日志就继续，拿 VM 上遗留的上版 exe 发了假新版 —— 新旧 exe 同一 SHA）。**退出码不是证据**——只认产物：
 `Invoke-Checked` 中止的是*子* PowerShell，外层脚本会继续往下走。只认产物：
 
 ```powershell
@@ -98,7 +98,7 @@ packaging/payload.lock        入库：平台/文件名 \t 版本 \t sha256（+ 
 packaging/payload/            不入库：构建输入（.gitignore）
 dev_tools/fetch_payload.sh    取件 + 按 lock 校验；--check 只校不联网
 build.ps1                     复制到 dist\windows\MRRC\fleet\frpc.exe（缺则 throw）
-release_windows.sh:74         打源码包前先过门禁（源码包只收 git ls-files，载荷必须显式带上）
+release_windows.sh:89         打源码包前先过门禁（源码包只收 git ls-files，载荷必须显式带上）
 ```
 
 三个实测过的坑：
@@ -120,7 +120,7 @@ release_windows.sh:74         打源码包前先过门禁（源码包只收 git 
 
 ## 在产物上跑热修通道验收
 
-`release_windows.sh:119` 会在打包产物上跑 `packaging/hotfix/verify_hotfix.py`。
+`release_windows.sh:131` 会在打包产物上跑 `packaging/hotfix/verify_hotfix.py`。
 它从 `%LOCALAPPDATA%\MRRC\` 找配置、按启动器的方式解包到 `patch\`、再启动 `MRRC-Server.exe` 验证。
 手动跑（VM 上仓库根是 `C:\mrrc`，即 `release_windows.sh` 的 `VM_REPO`——**不是**
 `%USERPROFILE%\mrrc`）：
@@ -171,6 +171,7 @@ Set-Location C:\mrrc
 | --- | --- |
 | 脚本打印构建完成但没有新 exe | 退出码不是证据（见上）；看 `Get-Item` 的 mtime + 大小 + `Get-FileHash` |
 | 包里缺 opus/hamlib/wdsp 的 DLL | 原生 DLL 没先落到 `vendor/*/windows/bin/x64/`；hamlib 用 `collect_hamlib.ps1` 收 |
+| 构建失败但脚本继续发旧包 | V6.2.1 已堵：build 非 0 或产物 `version.txt` 不等于本次版本则 throw；取回后若与上一版 exe 同 SHA 则拒绝发布 |
 | 装了包但行为没变 | 符号不在包里（走 `CArchiveReader` 验）；或改的是 `_APP_MODULES` 里的模块但没进列表 |
 | `ModuleNotFoundError` 只在热修后出现 | 该模块**没**在 `mrrc_server.spec` 的 `_APP_MODULES` 里 |
 | `Activate.ps1` 找不到 | venv 在解压时被删（陷阱 7） |

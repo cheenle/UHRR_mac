@@ -38,7 +38,7 @@ metadata:
 **`packaging/windows/MRRC.iss` 的 `#define MyAppVersion "6.1.18"`。**
 
 ```
-MRRC.iss  ──► dev_tools/release_windows.sh:39      取发行号
+MRRC.iss  ──► dev_tools/release_windows.sh:44      取发行号
     │     └─► packaging/windows/build.ps1:79-86   写 dist/windows/MRRC/version.txt
     └────────► windows/launcher.py:108-114        运行时 _installed_version() 读 version.txt
 ```
